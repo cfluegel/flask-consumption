@@ -28,6 +28,9 @@ export interface MeterStats {
   pred_seasonal: number | null;
   pred_calculated: number | null;
   yearly_consumption: number | null;
+  consumption_current_year: number | null;
+  consumption_previous_year: number | null;
+  previous_year_months: number;
   yearly_cost: number | null;
   forecast_cost: ForecastCost | null;
 }
@@ -110,6 +113,23 @@ export interface YearComparisonResponse {
     previous: number | null;
     deviation_pct: number | null;
   };
+}
+
+export interface YearOverviewEntry {
+  year: number;
+  months: (number | null)[];
+  costs: (number | null)[];
+  total: number | null;
+  total_cost: number | null;
+  months_with_data: number;
+  is_current: boolean;
+  deviation_pct: number | null;
+}
+
+export interface YearOverviewResponse {
+  meter: Meter;
+  month_labels: string[];
+  years: YearOverviewEntry[];
 }
 
 export interface WeatherPoint {

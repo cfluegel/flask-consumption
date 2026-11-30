@@ -439,6 +439,16 @@ tr.muted td {
   opacity: 0.85;
 }
 
+td.muted {
+  color: var(--text-secondary);
+}
+
+.table-note {
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
 tr.totals td {
   font-weight: 700;
   background: var(--sand-light);

@@ -2,6 +2,7 @@
 
 from datetime import date
 
+import pytest
 from dateutil.relativedelta import relativedelta
 
 from app.extensions import db
@@ -231,6 +232,62 @@ class TestYearComparison:
         assert june['previous']['consumption'] is not None
         assert june['deviation_pct'] is not None
         assert data['totals']['deviation_pct'] is not None
+
+
+def _add_linear_readings(meter_id, start, count, step=100.0):
+    for i in range(count):
+        db.session.add(MeterReading(
+            meter_id=meter_id,
+            reading_date=start + relativedelta(months=i),
+            value=1000.0 + i * step,
+        ))
+    db.session.commit()
+
+
+class TestYearOverview:
+    def test_years_structure(self, client, sample_readings):
+        meter_id = sample_readings['Strom']
+        response = client.get(f'/ui-api/meters/{meter_id}/years')
+        assert response.status_code == 200
+
+        data = response.get_json()
+        assert len(data['month_labels']) == 12
+        years = [y['year'] for y in data['years']]
+        assert years == sorted(years)
+        assert all(len(y['months']) == 12 and len(y['costs']) == 12 for y in data['years'])
+        assert [y['year'] for y in data['years'] if y['is_current']] == [date.today().year]
+
+    def test_years_empty_meter(self, client, sample_meters):
+        data = client.get(f"/ui-api/meters/{sample_meters['Strom']}/years").get_json()
+        assert data['years'] == []
+
+    def test_years_totals_and_deviation(self, client, sample_meters, app):
+        """Readings on the 1st of each month, 100 units/month -> full years total 1200."""
+        meter_id = sample_meters['Strom']
+        first_year = date.today().year - 3
+        _add_linear_readings(meter_id, date(first_year, 1, 1), 37)
+
+        data = client.get(f'/ui-api/meters/{meter_id}/years').get_json()
+        by_year = {y['year']: y for y in data['years']}
+
+        full = by_year[first_year + 1]
+        assert full['months_with_data'] == 12
+        assert full['total'] == pytest.approx(1200.0)
+        assert full['deviation_pct'] == pytest.approx(0.0)
+        assert by_year[first_year]['deviation_pct'] is None
+
+    def test_years_unknown_meter(self, client, app):
+        assert client.get('/ui-api/meters/999/years').status_code == 404
+
+    def test_dashboard_calendar_year_stats(self, client, sample_meters, app):
+        meter_id = sample_meters['Strom']
+        _add_linear_readings(meter_id, date(date.today().year - 2, 1, 1), 25)
+
+        meters = client.get('/ui-api/dashboard').get_json()['meters']
+        stats = next(m for m in meters if m['id'] == meter_id)['stats']
+        assert stats['consumption_previous_year'] == pytest.approx(1200.0)
+        assert stats['previous_year_months'] == 12
+        assert 'consumption_current_year' in stats
 
 
 class TestWeather:

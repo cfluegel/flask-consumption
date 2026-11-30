@@ -19,6 +19,9 @@ function withUnit(value: number | null, unit: string): string {
 export function MeterCard({ meter }: { meter: DashboardMeter }) {
   const { stats, last_reading: lastReading } = meter;
   const forecast = stats.forecast_cost;
+  const currentYear = new Date().getFullYear();
+  const previousYearIncomplete =
+    stats.consumption_previous_year !== null && stats.previous_year_months < 12;
 
   return (
     <div className="card meter-card">
@@ -43,11 +46,20 @@ export function MeterCard({ meter }: { meter: DashboardMeter }) {
       <div className="stat-group">
         <div className="stat-group-title">Statistik</div>
         <StatRow label="3-Monats-Ø" value={withUnit(stats.avg_3month, meter.unit)} />
-        <StatRow label="Jahresverbrauch" value={withUnit(stats.yearly_consumption, meter.unit)} />
+        <StatRow
+          label={`Verbrauch ${currentYear}`}
+          value={withUnit(stats.consumption_current_year, meter.unit)}
+          hint="bisher"
+        />
+        <StatRow
+          label={`Verbrauch ${currentYear - 1}`}
+          value={withUnit(stats.consumption_previous_year, meter.unit)}
+          {...(previousYearIncomplete ? { hint: 'unvollständig' } : {})}
+        />
       </div>
 
       <div className="stat-group">
-        <div className="stat-group-title">Prognose</div>
+        <div className="stat-group-title">Monatsprognose</div>
         <StatRow label="Berechnet" value={withUnit(stats.pred_calculated, meter.unit)} />
         <StatRow label="Trend" value={withUnit(stats.pred_weighted, meter.unit)} />
         <StatRow label="Saison" value={withUnit(stats.pred_seasonal, meter.unit)} />
@@ -55,7 +67,7 @@ export function MeterCard({ meter }: { meter: DashboardMeter }) {
 
       <div className="stat-group">
         <div className="stat-group-title">Kosten</div>
-        <StatRow label="Jahreskosten" value={euro(stats.yearly_cost)} />
+        <StatRow label="Kosten 12 Monate" value={euro(stats.yearly_cost)} />
         <StatRow
           label="Prognose akt. Monat"
           value={euro(forecast?.cost ?? null)}

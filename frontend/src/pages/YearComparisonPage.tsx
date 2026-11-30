@@ -8,21 +8,22 @@ import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { DataTable } from '../components/DataTable';
 import { MeterTabs } from '../components/MeterTabs';
+import { Deviation } from '../components/Deviation';
+import { YearOverview } from '../components/YearOverview';
 
-function deviationCell(pct: number | null): React.ReactNode {
-  if (pct === null) {
-    return '-';
-  }
-  const className = pct > 0 ? 'deviation-pos' : pct < 0 ? 'deviation-neg' : '';
-  const sign = pct > 0 ? '+' : '';
-  return <span className={className}>{`${sign}${deNumber(pct, 1)} %`}</span>;
-}
+type View = 'all' | 'two';
+
+const views: { id: View; label: string }[] = [
+  { id: 'all', label: 'Alle Jahre' },
+  { id: 'two', label: 'Zwei Jahre' },
+];
 
 export function YearComparisonPage() {
   const dashboard = useApi<DashboardResponse>('/ui-api/dashboard');
   const currentYear = new Date().getFullYear();
   const [meterId, setMeterId] = useState<number | null>(null);
   const [year, setYear] = useState<number>(currentYear);
+  const [view, setView] = useState<View>('all');
 
   useEffect(() => {
     if (dashboard.data && meterId === null && dashboard.data.meters.length > 0) {
@@ -31,7 +32,9 @@ export function YearComparisonPage() {
   }, [dashboard.data, meterId]);
 
   const comparison = useApi<YearComparisonResponse>(
-    meterId !== null ? `/ui-api/meters/${meterId}/year-comparison?year=${year}` : null,
+    meterId !== null && view === 'two'
+      ? `/ui-api/meters/${meterId}/year-comparison?year=${year}`
+      : null,
   );
 
   if (dashboard.loading) return <LoadingSpinner />;
@@ -52,24 +55,45 @@ export function YearComparisonPage() {
 
       <MeterTabs meters={dashboard.data.meters} selectedId={meterId} onSelect={setMeterId} />
 
-      <div className="selector-row">
-        <select
-          value={year}
-          onChange={(e) => setYear(Number(e.target.value))}
-          aria-label="Jahr auswählen"
-        >
-          {years.map((y) => (
-            <option key={y} value={y}>
-              {y}
-            </option>
-          ))}
-        </select>
+      <div className="meter-tabs" role="tablist" aria-label="Ansicht auswählen">
+        {views.map((v) => (
+          <button
+            key={v.id}
+            type="button"
+            role="tab"
+            aria-selected={v.id === view}
+            className={v.id === view ? 'active' : ''}
+            onClick={() => setView(v.id)}
+          >
+            {v.label}
+          </button>
+        ))}
       </div>
 
-      {comparison.loading && <LoadingSpinner />}
-      {comparison.error && <ErrorBanner message={comparison.error} onRetry={comparison.reload} />}
+      {view === 'all' && meterId !== null && <YearOverview meterId={meterId} />}
 
-      {data && (
+      {view === 'two' && (
+        <div className="selector-row">
+          <select
+            value={year}
+            onChange={(e) => setYear(Number(e.target.value))}
+            aria-label="Jahr auswählen"
+          >
+            {years.map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {view === 'two' && comparison.loading && <LoadingSpinner />}
+      {view === 'two' && comparison.error && (
+        <ErrorBanner message={comparison.error} onRetry={comparison.reload} />
+      )}
+
+      {view === 'two' && data && (
         <>
           <div className="chart-container">
             <Bar
@@ -126,14 +150,18 @@ export function YearComparisonPage() {
                   </td>
                   <td className="num">{deNumber(m.previous.consumption)}</td>
                   <td className="num">{deNumber(m.current.consumption)}</td>
-                  <td className="num">{deviationCell(m.deviation_pct)}</td>
+                  <td className="num">
+                    <Deviation pct={m.deviation_pct} />
+                  </td>
                 </tr>
               ))}
               <tr className="totals">
                 <td>Gesamt</td>
                 <td className="num">{deNumber(data.totals.previous)}</td>
                 <td className="num">{deNumber(data.totals.current)}</td>
-                <td className="num">{deviationCell(data.totals.deviation_pct)}</td>
+                <td className="num">
+                  <Deviation pct={data.totals.deviation_pct} />
+                </td>
               </tr>
             </tbody>
           </DataTable>

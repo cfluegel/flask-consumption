@@ -99,9 +99,10 @@ Vite + React 18 + TypeScript (strict), React Router, Chart.js via react-chartjs-
 ### API Endpoints
 
 **UI API (`/ui-api`)** — same-origin JSON API for the SPA, no auth, CSRF-exempt. Months serialized as `{year, month, label}`; dates ISO. Returns 409 with `{error}` on duplicate reading dates / tariff valid_from.
-- `GET /ui-api/dashboard` - All meters with last reading, stats, predictions, yearly/forecast costs, current tariff
+- `GET /ui-api/dashboard` - All meters with last reading, stats (incl. calendar-year consumption current/previous year), predictions, 12-month/forecast costs, current tariff
 - `GET /ui-api/meters/<id>/consumption|readings|tariffs|costs|weather`
-- `GET /ui-api/meters/<id>/year-comparison?year=YYYY`
+- `GET /ui-api/meters/<id>/year-comparison?year=YYYY` (two years month by month)
+- `GET /ui-api/meters/<id>/years` - Calendar-year overview over all years (monthly values, totals, costs, deviation vs. previous year over months both years have)
 - `POST/PUT/DELETE /ui-api/readings[/<id>]`, `POST /ui-api/meters/<id>/tariffs`, `PUT/DELETE /ui-api/tariffs/<id>`
 - `PATCH /ui-api/meters/<id>` - name, serial_number, weather_overlay
 

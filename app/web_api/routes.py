@@ -35,6 +35,9 @@ def dashboard():
     for meter in meters:
         last = meter.get_last_reading()
         current_tariff = costs_service.tariff_for_month(meter, today.year, today.month)
+        years = {y['year']: y for y in costs_service.yearly_overview(meter)}
+        current_year = years.get(today.year)
+        previous_year = years.get(today.year - 1)
         result.append({
             **meter_to_dict(meter),
             'last_reading': reading_to_dict(last) if last else None,
@@ -44,6 +47,9 @@ def dashboard():
                 'pred_seasonal': meter.get_prediction_seasonal(),
                 'pred_calculated': meter.get_prediction_calculated(),
                 'yearly_consumption': meter.get_yearly_consumption(),
+                'consumption_current_year': current_year['total'] if current_year else None,
+                'consumption_previous_year': previous_year['total'] if previous_year else None,
+                'previous_year_months': previous_year['months_with_data'] if previous_year else 0,
                 'yearly_cost': costs_service.yearly_cost(meter),
                 'forecast_cost': costs_service.forecast_cost_current_month(meter),
             },
@@ -318,15 +324,10 @@ def year_comparison(meter_id):
         })
 
     # Summen nur über Monate, in denen beide Jahre Daten haben (fairer Vergleich)
-    paired = [(m['current']['consumption'], m['previous']['consumption'])
-              for m in months
-              if m['current']['consumption'] is not None
-              and m['previous']['consumption'] is not None]
-    total_current = sum(c for c, _ in paired) if paired else None
-    total_previous = sum(p for _, p in paired) if paired else None
-    total_deviation = None
-    if total_current is not None and total_previous:
-        total_deviation = (total_current - total_previous) / total_previous * 100
+    total_current, total_previous, total_deviation = costs_service.paired_totals(
+        [m['current']['consumption'] for m in months],
+        [m['previous']['consumption'] for m in months],
+    )
 
     return jsonify({
         'meter': meter_to_dict(meter),
@@ -338,6 +339,16 @@ def year_comparison(meter_id):
             'previous': total_previous,
             'deviation_pct': total_deviation,
         },
+    })
+
+
+@web_api_bp.route('/meters/<int:meter_id>/years')
+def meter_years(meter_id):
+    meter = db.get_or_404(Meter, meter_id)
+    return jsonify({
+        'meter': meter_to_dict(meter),
+        'month_labels': costs_service.MONTH_NAMES,
+        'years': costs_service.yearly_overview(meter),
     })
 
 

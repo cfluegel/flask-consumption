@@ -81,6 +81,59 @@ def yearly_cost(meter) -> float | None:
     return sum(costs)
 
 
+def paired_totals(current: list, previous: list) -> tuple[float | None, float | None, float | None]:
+    """Summen über Positionen, an denen beide Reihen Werte haben (fairer Vergleich).
+
+    Returns (total_current, total_previous, deviation_pct).
+    """
+    paired = [(c, p) for c, p in zip(current, previous) if c is not None and p is not None]
+    if not paired:
+        return None, None, None
+    total_current = sum(c for c, _ in paired)
+    total_previous = sum(p for _, p in paired)
+    deviation = None
+    if total_previous:
+        deviation = (total_current - total_previous) / total_previous * 100
+    return total_current, total_previous, deviation
+
+
+def yearly_overview(meter) -> list[dict]:
+    """Verbrauch und Kosten je Kalenderjahr (aufsteigend), mit Monatswerten.
+
+    total/total_cost summieren alle Monate mit Daten (laufendes Jahr = bisher).
+    deviation_pct vergleicht mit dem Vorjahr nur über Monate, die beide Jahre haben.
+    """
+    by_year: dict[int, dict] = {}
+    for entry in monthly_costs(meter, months=None, newest_first=False):
+        year = by_year.setdefault(entry['year'], {'months': [None] * 12, 'costs': [None] * 12})
+        year['months'][entry['month'] - 1] = entry['consumption']
+        year['costs'][entry['month'] - 1] = entry['cost']
+
+    current_year = date.today().year
+    result = []
+    for year in sorted(by_year):
+        months = by_year[year]['months']
+        costs = by_year[year]['costs']
+        values = [v for v in months if v is not None]
+        cost_values = [c for c in costs if c is not None]
+
+        deviation = None
+        if year - 1 in by_year:
+            _, _, deviation = paired_totals(months, by_year[year - 1]['months'])
+
+        result.append({
+            'year': year,
+            'months': months,
+            'costs': costs,
+            'total': sum(values) if values else None,
+            'total_cost': sum(cost_values) if cost_values else None,
+            'months_with_data': len(values),
+            'is_current': year == current_year,
+            'deviation_pct': deviation,
+        })
+    return result
+
+
 def forecast_cost_current_month(meter) -> dict | None:
     """Kostenprognose für den laufenden Monat.
 
