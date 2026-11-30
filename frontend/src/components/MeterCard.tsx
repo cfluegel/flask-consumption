@@ -2,6 +2,8 @@ import { Link } from 'react-router-dom';
 import type { DashboardMeter, ForecastMethod } from '../api/types';
 import { deNumber, euro, formatDateDe } from '../lib/format';
 import { StatRow } from './StatRow';
+import { StatusBadge } from './StatusBadge';
+import { balanceText } from '../lib/advance';
 
 const methodLabels: Record<ForecastMethod, string> = {
   calculated: 'Berechnet',
@@ -19,6 +21,7 @@ function withUnit(value: number | null, unit: string): string {
 export function MeterCard({ meter }: { meter: DashboardMeter }) {
   const { stats, last_reading: lastReading } = meter;
   const forecast = stats.forecast_cost;
+  const advancePeriod = stats.advance.period;
   const currentYear = new Date().getFullYear();
   const previousYearIncomplete =
     stats.consumption_previous_year !== null && stats.previous_year_months < 12;
@@ -73,6 +76,20 @@ export function MeterCard({ meter }: { meter: DashboardMeter }) {
           value={euro(forecast?.cost ?? null)}
           {...(forecast && forecast.cost !== null ? { hint: methodLabels[forecast.method] } : {})}
         />
+        {stats.advance.current !== null && (
+          <StatRow label="Abschlag" value={euro(stats.advance.current)} />
+        )}
+        {advancePeriod && advancePeriod.projected_balance !== null && (
+          <StatRow
+            label="Abrechnung"
+            value={
+              <StatusBadge
+                status={advancePeriod.status}
+                label={balanceText(advancePeriod.projected_balance)}
+              />
+            }
+          />
+        )}
       </div>
 
       <div className="card-actions">

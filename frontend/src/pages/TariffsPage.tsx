@@ -7,6 +7,7 @@ import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DataTable } from '../components/DataTable';
+import { AdvanceSection } from '../components/AdvanceSection';
 
 interface TariffFormState {
   name: string;
@@ -247,6 +248,8 @@ function MeterTariffSection({ meter }: { meter: Meter }) {
         onConfirm={() => void confirmDelete()}
         onCancel={() => setDeleteTarget(null)}
       />
+
+      <AdvanceSection meter={meter} />
     </section>
   );
 }
@@ -263,7 +266,7 @@ export function TariffsPage() {
   return (
     <>
       <div className="page-header">
-        <h1>Tarife</h1>
+        <h1>Tarife &amp; Abschläge</h1>
       </div>
       {dashboard.data.meters.map((meter) => (
         <MeterTariffSection key={meter.id} meter={meter} />

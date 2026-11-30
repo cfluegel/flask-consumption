@@ -6,6 +6,7 @@ from flask import render_template, Response, request, flash, redirect, url_for
 from . import admin_bp
 from ..extensions import db
 from ..models import Meter, MeterReading, Tariff, WeatherData
+from ..services.advance_transfer import export_advances, import_advances
 from ..services.weather_import import WeatherImportError, import_weather_data
 
 
@@ -56,6 +57,7 @@ def export_data():
                 'unit': m.unit,
                 'serial_number': m.serial_number,
                 'weather_overlay': m.weather_overlay,
+                'advance_tolerance_pct': m.advance_tolerance_pct,
             }
             for m in meters
         ],
@@ -77,6 +79,7 @@ def export_data():
             }
             for t in tariffs
         ],
+        'advances': export_advances(),
     }
 
     json_str = json.dumps(data, indent=2, ensure_ascii=False)
@@ -122,6 +125,7 @@ def import_data():
                 unit=meter_data['unit'],
                 serial_number=meter_data['serial_number'],
                 weather_overlay=meter_data.get('weather_overlay', False),
+                advance_tolerance_pct=meter_data.get('advance_tolerance_pct', 5.0),
             )
             db.session.add(meter)
             db.session.flush()
@@ -194,11 +198,15 @@ def import_data():
 
     db.session.commit()
 
+    # Abschläge (optional key, abwärtskompatibel)
+    advances_created, advances_skipped = import_advances(data.get('advances', []), meter_id_map)
+
     flash(
         f'Import abgeschlossen: '
         f'Zähler: {meters_created} erstellt, {meters_skipped} übersprungen. '
         f'Ablesungen: {readings_created} erstellt, {readings_skipped} übersprungen. '
-        f'Tarife: {tariffs_created} erstellt, {tariffs_skipped} übersprungen.',
+        f'Tarife: {tariffs_created} erstellt, {tariffs_skipped} übersprungen. '
+        f'Abschläge: {advances_created} erstellt, {advances_skipped} übersprungen.',
         'success',
     )
     return redirect(url_for('admin.index'))

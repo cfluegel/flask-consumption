@@ -7,7 +7,7 @@ from datetime import date
 import pytest
 
 from app.extensions import db
-from app.models import Meter, MeterReading, Tariff, WeatherData
+from app.models import AdvancePayment, Meter, MeterReading, Tariff, WeatherData
 from app.services.weather_import import WeatherImportError, parse_and_store
 
 def _build_dwd_content(rows):
@@ -43,12 +43,13 @@ class TestExport:
         assert 'attachment' in response.headers['Content-Disposition']
 
         data = json.loads(response.data)
-        assert set(data) == {'exported_at', 'meters', 'readings', 'tariffs'}
+        assert set(data) == {'exported_at', 'meters', 'readings', 'tariffs', 'advances'}
         assert len(data['meters']) == 3
         assert len(data['tariffs']) == 3
 
         meter = data['meters'][0]
-        assert set(meter) == {'id', 'name', 'unit', 'serial_number', 'weather_overlay'}
+        assert set(meter) == {'id', 'name', 'unit', 'serial_number', 'weather_overlay',
+                             'advance_tolerance_pct'}
 
         tariff = data['tariffs'][0]
         assert set(tariff) == {'meter_id', 'name', 'price_per_unit',
@@ -105,6 +106,39 @@ class TestImport:
         assert meter.weather_overlay is False
         assert MeterReading.query.count() == 1
         assert Tariff.query.count() == 0
+
+    def test_import_roundtrip_with_advances(self, client, sample_meters, app):
+        meter = db.session.get(Meter, sample_meters['Strom'])
+        meter.advance_tolerance_pct = 8.0
+        db.session.add(AdvancePayment(meter_id=meter.id, amount_monthly=75.0,
+                                      valid_from=date(2026, 4, 1), note='nach Abrechnung'))
+        db.session.commit()
+        export = json.loads(client.get('/admin/export').data)
+        assert export['advances'][0]['amount_monthly'] == 75.0
+
+        AdvancePayment.query.delete()
+        Meter.query.delete()
+        db.session.commit()
+
+        self._upload(client, export)
+        advance = AdvancePayment.query.one()
+        assert advance.valid_from == date(2026, 4, 1)
+        assert advance.note == 'nach Abrechnung'
+        assert Meter.query.filter_by(name='Strom').one().advance_tolerance_pct == 8.0
+
+        # Zweiter Import: Duplikate werden übersprungen
+        self._upload(client, export)
+        assert AdvancePayment.query.count() == 1
+
+    def test_import_legacy_without_advances_uses_default_tolerance(self, client, app):
+        payload = {
+            'meters': [{'id': 1, 'name': 'Gas', 'unit': 'm³', 'serial_number': 'G-1'}],
+            'readings': [],
+            'tariffs': [],
+        }
+        self._upload(client, payload)
+        assert Meter.query.filter_by(name='Gas').one().advance_tolerance_pct == 5.0
+        assert AdvancePayment.query.count() == 0
 
     def test_import_skips_duplicate_tariffs(self, client, sample_tariffs, app):
         export = json.loads(client.get('/admin/export').data)

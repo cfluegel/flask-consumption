@@ -33,6 +33,9 @@ export const chartColors = {
   temperature: '#6b8cae',
   textPrimary: '#5c4033',
   textSecondary: '#7a6552',
+  statusGreen: '#2f7d32',
+  statusYellow: '#d69e2e',
+  statusRed: '#b91c1c',
 };
 
 function hexToRgb(hex: string): [number, number, number] {

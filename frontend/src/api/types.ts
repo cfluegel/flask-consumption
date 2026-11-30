@@ -31,6 +31,10 @@ export interface MeterStats {
   consumption_current_year: number | null;
   consumption_previous_year: number | null;
   previous_year_months: number;
+  advance: {
+    current: number | null;
+    period: AdvancePeriod | null;
+  };
   yearly_cost: number | null;
   forecast_cost: ForecastCost | null;
 }
@@ -41,6 +45,7 @@ export interface Meter {
   unit: string;
   serial_number: string | null;
   weather_overlay: boolean;
+  advance_tolerance_pct: number;
 }
 
 export interface DashboardMeter extends Meter {
@@ -82,11 +87,57 @@ export interface CostPoint {
   base_price_monthly: number | null;
 }
 
+export type AdvanceStatus = 'green' | 'yellow' | 'red';
+
+export interface AdvancePayment {
+  id: number;
+  meter_id: number;
+  amount_monthly: number;
+  valid_from: string; // ISO, always first of month
+  note: string | null;
+}
+
+export interface AdvanceMonth {
+  year: number;
+  month: number;
+  label: string;
+  cost: number | null;
+  advance: number | null;
+  difference: number | null; // advance - cost, positive = covered
+  status: AdvanceStatus | null;
+  is_forecast: boolean;
+}
+
+export interface YearMonth {
+  year: number;
+  month: number;
+}
+
+export interface AdvancePeriod {
+  start: YearMonth;
+  end: YearMonth;
+  months_total: number;
+  months_elapsed: number;
+  months_estimated: number;
+  months_without_advance: number;
+  advances_paid: number | null;
+  costs_so_far: number | null;
+  balance_so_far: number | null;
+  projected_advances: number | null;
+  projected_costs: number | null;
+  projected_balance: number | null;
+  status: AdvanceStatus | null;
+  break_even_advance: number | null; // ab break_even_from nötig, damit der Zeitraum bei 0 € endet
+  break_even_from: YearMonth | null;
+}
+
 export interface CostsResponse {
   meter: Meter;
   series: CostPoint[];
   yearly_cost: number | null;
   forecast: ForecastCost | null;
+  advance_months: AdvanceMonth[];
+  period: AdvancePeriod | null;
 }
 
 export interface YearComparisonValue {

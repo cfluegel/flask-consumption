@@ -10,6 +10,12 @@
   --error-text: #7f1d1d;
   --success-bg: #dcfce7;
   --success-text: #166534;
+  --status-green: #2f7d32;
+  --status-green-bg: #e3f1e1;
+  --status-yellow: #b7791f;
+  --status-yellow-bg: #fbefd5;
+  --status-red: #b91c1c;
+  --status-red-bg: #fde4e1;
   --radius: 10px;
   --shadow: 0 1px 4px rgba(92, 64, 51, 0.15);
 }
@@ -680,4 +686,33 @@ tr.totals td {
 .actions-cell {
   display: flex;
   gap: 0.4rem;
+}
+
+/* Abschlags-Ampel */
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.status-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.status-green { color: var(--status-green); background: var(--status-green-bg); }
+.status-yellow { color: var(--status-yellow); background: var(--status-yellow-bg); }
+.status-red { color: var(--status-red); background: var(--status-red-bg); }
+
+.stat-tile .tile-value .status-badge {
+  margin-left: 0.4rem;
+  vertical-align: middle;
 }

@@ -205,6 +205,7 @@ def register_commands(app):
         import json
         from datetime import datetime
         from .models import Meter, MeterReading, Tariff
+        from .services.advance_transfer import export_advances
 
         meters = Meter.query.all()
         readings = MeterReading.query.order_by(MeterReading.meter_id, MeterReading.reading_date).all()
@@ -218,7 +219,8 @@ def register_commands(app):
                     'name': m.name,
                     'unit': m.unit,
                     'serial_number': m.serial_number,
-                    'weather_overlay': m.weather_overlay
+                    'weather_overlay': m.weather_overlay,
+                    'advance_tolerance_pct': m.advance_tolerance_pct
                 }
                 for m in meters
             ],
@@ -239,13 +241,15 @@ def register_commands(app):
                     'valid_from': t.valid_from.isoformat()
                 }
                 for t in tariffs
-            ]
+            ],
+            'advances': export_advances()
         }
 
         with open(filename, 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
 
-        click.echo(f"Exportiert: {len(meters)} Zähler, {len(readings)} Ablesungen, {len(tariffs)} Tarife")
+        click.echo(f"Exportiert: {len(meters)} Zähler, {len(readings)} Ablesungen, "
+                   f"{len(tariffs)} Tarife, {len(data['advances'])} Abschläge")
         click.echo(f"Datei: {filename}")
 
     @app.cli.command('import-data')
@@ -255,7 +259,8 @@ def register_commands(app):
         """Importiert Zähler und Ablesungen aus einer JSON-Datei."""
         import json
         from datetime import datetime
-        from .models import Meter, MeterReading, Tariff
+        from .models import AdvancePayment, Meter, MeterReading, Tariff
+        from .services.advance_transfer import import_advances
 
         with open(filename, 'r', encoding='utf-8') as f:
             data = json.load(f)
@@ -269,14 +274,17 @@ def register_commands(app):
             reading_count = MeterReading.query.count()
             meter_count = Meter.query.count()
             tariff_count = Tariff.query.count()
-            click.echo(f"WARNUNG: Dies löscht {meter_count} Zähler, {reading_count} Ablesungen und {tariff_count} Tarife!")
+            advance_count = AdvancePayment.query.count()
+            click.echo(f"WARNUNG: Dies löscht {meter_count} Zähler, {reading_count} Ablesungen, "
+                       f"{tariff_count} Tarife und {advance_count} Abschläge!")
             if not click.confirm('Wirklich alle Daten ersetzen?'):
                 click.echo('Abgebrochen.')
                 return
 
-            # Delete all existing data (readings/tariffs first due to foreign key)
+            # Delete all existing data (readings/tariffs/advances first due to foreign key)
             MeterReading.query.delete()
             Tariff.query.delete()
+            AdvancePayment.query.delete()
             Meter.query.delete()
             db.session.commit()
             click.echo('Bestehende Daten gelöscht.')
@@ -296,7 +304,8 @@ def register_commands(app):
                     name=meter_data['name'],
                     unit=meter_data['unit'],
                     serial_number=meter_data['serial_number'],
-                    weather_overlay=meter_data.get('weather_overlay', False)
+                    weather_overlay=meter_data.get('weather_overlay', False),
+                    advance_tolerance_pct=meter_data.get('advance_tolerance_pct', 5.0)
                 )
                 db.session.add(meter)
                 db.session.flush()  # Get the new ID
@@ -372,10 +381,14 @@ def register_commands(app):
 
         db.session.commit()
 
+        # Abschläge (optional key, abwärtskompatibel)
+        advances_created, advances_skipped = import_advances(data.get('advances', []), meter_id_map)
+
         click.echo(f"\nImport abgeschlossen:")
         click.echo(f"  Zähler:     {meters_created} erstellt, {meters_skipped} übersprungen")
         click.echo(f"  Ablesungen: {readings_created} erstellt, {readings_skipped} übersprungen")
         click.echo(f"  Tarife:     {tariffs_created} erstellt, {tariffs_skipped} übersprungen")
+        click.echo(f"  Abschläge:  {advances_created} erstellt, {advances_skipped} übersprungen")
 
     @app.cli.command('import-weather')
     @click.option('--url', default=None, help='Override default DWD URL')

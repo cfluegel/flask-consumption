@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, ApiError } from '../api/client';
 import type { DashboardMeter, DashboardResponse } from '../api/types';
+import { deNumber, parseDeNumber } from '../lib/format';
 import { useApi } from '../lib/useApi';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { ErrorBanner } from '../components/ErrorBanner';
@@ -9,6 +10,7 @@ function MeterSettingsCard({ meter, onSaved }: { meter: DashboardMeter; onSaved:
   const [name, setName] = useState(meter.name);
   const [serial, setSerial] = useState(meter.serial_number ?? '');
   const [overlay, setOverlay] = useState(meter.weather_overlay);
+  const [tolerance, setTolerance] = useState(deNumber(meter.advance_tolerance_pct, 1));
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -18,12 +20,18 @@ function MeterSettingsCard({ meter, onSaved }: { meter: DashboardMeter; onSaved:
       setError('Der Name darf nicht leer sein.');
       return;
     }
+    const tolerancePct = parseDeNumber(tolerance);
+    if (tolerancePct === null || tolerancePct < 0 || tolerancePct > 100) {
+      setError('Die Toleranz muss zwischen 0 und 100 % liegen.');
+      return;
+    }
     setSaving(true);
     setSuccess(false);
     try {
       await api.patch(`/ui-api/meters/${meter.id}`, {
         name: name.trim(),
         serial_number: serial.trim(),
+        advance_tolerance_pct: tolerancePct,
       });
       setError(null);
       setSuccess(true);
@@ -71,6 +79,20 @@ function MeterSettingsCard({ meter, onSaved }: { meter: DashboardMeter; onSaved:
           value={serial}
           onChange={(e) => setSerial(e.target.value)}
         />
+      </div>
+      <div className="form-field">
+        <label htmlFor={`tolerance-${meter.id}`}>Toleranz Abschlags-Ampel (%)</label>
+        <input
+          id={`tolerance-${meter.id}`}
+          type="text"
+          inputMode="decimal"
+          value={tolerance}
+          onChange={(e) => setTolerance(e.target.value)}
+          aria-describedby={`tolerance-hint-${meter.id}`}
+        />
+        <small id={`tolerance-hint-${meter.id}`} className="text-secondary">
+          Gelb, solange die Kosten höchstens so viel Prozent über dem Abschlag liegen; darüber Rot.
+        </small>
       </div>
       <div className="form-field">
         <div className="toggle-row">

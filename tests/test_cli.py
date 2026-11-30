@@ -6,7 +6,7 @@ import os
 from datetime import date
 
 from app.extensions import db
-from app.models import Meter, MeterReading, User
+from app.models import AdvancePayment, Meter, MeterReading, User
 
 
 class TestSeedMetersCommand:
@@ -182,6 +182,23 @@ class TestExportImportCommands:
         assert 'readings' in data
         assert len(data['meters']) == 3
         assert len(data['readings']) > 0
+        assert data['advances'] == []
+
+    def test_import_data_with_advances(self, runner, app, tmp_path):
+        import_file = tmp_path / 'import.json'
+        data = {
+            'meters': [{'id': 7, 'name': 'Strom', 'unit': 'kWh', 'serial_number': 'S-1',
+                        'advance_tolerance_pct': 7.5}],
+            'readings': [],
+            'advances': [{'meter_id': 7, 'amount_monthly': 80.0, 'valid_from': '2026-04-01'}],
+        }
+        import_file.write_text(json.dumps(data))
+
+        result = runner.invoke(args=['import-data', str(import_file)])
+        assert result.exit_code == 0
+        assert 'Abschläge:  1 erstellt' in result.output
+        assert AdvancePayment.query.one().amount_monthly == 80.0
+        assert Meter.query.filter_by(name='Strom').one().advance_tolerance_pct == 7.5
 
     def test_import_data(self, runner, app, tmp_path):
         """Test importing data from JSON file."""

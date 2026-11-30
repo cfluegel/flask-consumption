@@ -8,6 +8,7 @@ def meter_to_dict(meter) -> dict:
         'unit': meter.unit,
         'serial_number': meter.serial_number,
         'weather_overlay': meter.weather_overlay,
+        'advance_tolerance_pct': meter.advance_tolerance_pct,
     }
 
 
@@ -28,4 +29,14 @@ def tariff_to_dict(tariff) -> dict:
         'price_per_unit': tariff.price_per_unit,
         'base_price_monthly': tariff.base_price_monthly,
         'valid_from': tariff.valid_from.isoformat(),
+    }
+
+
+def advance_to_dict(advance) -> dict:
+    return {
+        'id': advance.id,
+        'meter_id': advance.meter_id,
+        'amount_monthly': advance.amount_monthly,
+        'valid_from': advance.valid_from.isoformat(),
+        'note': advance.note,
     }

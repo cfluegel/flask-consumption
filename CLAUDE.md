@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Web application for tracking consumption of utilities (electricity, natural gas, water). Users record monthly meter readings which are stored in a database and visualized with charts. Includes cost tracking via per-meter tariff history, consumption predictions, year-over-year comparison, and weather analysis (heating degree days).
+Web application for tracking consumption of utilities (electricity, natural gas, water). Users record monthly meter readings which are stored in a database and visualized with charts. Includes cost tracking via per-meter tariff history, monthly advance payments (Abschläge) with a green/yellow/red traffic light per month and per billing period, consumption predictions, year-over-year comparison, and weather analysis (heating degree days).
 
 **Architecture:** Flask backend serving a React SPA (main UI) plus a separate PWA, two authenticated REST APIs, and an admin area.
 
@@ -76,7 +76,9 @@ app/
 │   ├── routes.py   # Dashboard, readings/tariffs CRUD, costs, year-comparison, weather
 │   └── serializers.py
 ├── services/       # Business logic shared by blueprints
-│   ├── costs.py    # tariff_for_month, monthly_costs, yearly_cost, forecast_cost_current_month
+│   ├── costs.py    # tariff_for_month, monthly_costs, yearly_cost, forecast_cost_current_month, yearly_overview
+│   ├── billing.py  # advance_for_month, billing_periods, status (Ampel), advance_months, period_balance
+│   ├── advance_transfer.py  # export/import of advances, shared by admin UI and CLI
 │   └── weather.py  # heating_degree_days (base 15°C), weather_series_for_meter
 ├── api/            # Base REST API blueprint (/api prefix, X-API-Key)
 ├── api_v1/         # Extended REST API blueprint (/api/v1 prefix, X-API-Key)
@@ -87,13 +89,15 @@ app/
 The SPA blueprint is registered LAST so `/api`, `/ui-api`, `/pwa`, `/admin`, `/apidocs` take precedence over the catch-all. If `frontend/dist` is missing, it returns a 503 hint instead of failing (tests don't require a frontend build).
 
 ### Frontend (`frontend/`)
-Vite + React 18 + TypeScript (strict), React Router, Chart.js via react-chartjs-2. No UI framework; plain CSS with sand-theme custom properties in `src/theme.css`. German UI, German number formatting in `src/lib/format.ts` (mirrors the `de_number` Jinja filter). Pages in `src/pages/`, typed API client in `src/api/`. Routes: `/` (dashboard cards), `/zaehler/:id`, `/ablesung/neu`, `/kosten`, `/tarife`, `/vergleich`, `/grafiken/:id`, `/einstellungen`.
+Vite + React 18 + TypeScript (strict), React Router, Chart.js via react-chartjs-2. No UI framework; plain CSS with sand-theme custom properties in `src/theme.css`. German UI, German number formatting in `src/lib/format.ts` (mirrors the `de_number` Jinja filter). Pages in `src/pages/`, typed API client in `src/api/`. Routes: `/` (dashboard cards), `/zaehler/:id`, `/ablesung/neu`, `/kosten`, `/tarife` (tariffs + Abschläge), `/vergleich`, `/grafiken/:id`, `/einstellungen`.
 
 ### Models (`app/models.py`)
 - `User` - Auth model (kept for CLI/user management; no login flow in the web UI anymore)
 - `Meter` - Utility meter (name, unit, serial_number, weather_overlay) + consumption/prediction methods (`get_monthly_consumption` pro-rata engine, `get_3month_average`, `get_prediction_weighted/seasonal/calculated`, `get_yearly_consumption`)
 - `MeterReading` - Meter reading (meter_id, reading_date, value); unique per (meter_id, reading_date)
 - `Tariff` - Price history per meter (price_per_unit = Arbeitspreis €/unit, base_price_monthly = Grundpreis €/month, valid_from); unique per (meter_id, valid_from). One tariff applies per whole month (latest valid_from ≤ first of month); mid-month changes are not pro-rated.
+- `AdvancePayment` - Monthly Abschlag per meter (amount_monthly €, valid_from = first of month, note); unique per (meter_id, valid_from). Latest valid_from ≤ first of month applies.
+- Billing periods (`services/billing.py`): each tariff starts a new period at its first effective month; a tariff running longer rolls over every 12 months. Ampel: green = cost ≤ advance, yellow = up to `Meter.advance_tolerance_pct` (default 5) above, red = more. Current month uses the cost forecast; period projection estimates remaining/missing months seasonally. Months without an advance are excluded from balances. `break_even_advance` = advance needed from next month so the period ends at 0 € ((projected costs − advances up to current month) / remaining months, min 0; None in the last month).
 - `WeatherData` - DWD monthly weather (station_id, year_month YYYYMM, temperatures etc.)
 
 ### API Endpoints
@@ -104,13 +108,15 @@ Vite + React 18 + TypeScript (strict), React Router, Chart.js via react-chartjs-
 - `GET /ui-api/meters/<id>/year-comparison?year=YYYY` (two years month by month)
 - `GET /ui-api/meters/<id>/years` - Calendar-year overview over all years (monthly values, totals, costs, deviation vs. previous year over months both years have)
 - `POST/PUT/DELETE /ui-api/readings[/<id>]`, `POST /ui-api/meters/<id>/tariffs`, `PUT/DELETE /ui-api/tariffs/<id>`
-- `PATCH /ui-api/meters/<id>` - name, serial_number, weather_overlay
+- `GET/POST /ui-api/meters/<id>/advances`, `PUT/DELETE /ui-api/advances/<id>` - Abschläge; `valid_from` as `YYYY-MM` (normalized to first of month), 409 on duplicate month
+- `/costs` additionally returns `advance_months` (per-month Ampel) and `period` (current billing period: balance so far + projection); dashboard `stats.advance = {current, period}`
+- `PATCH /ui-api/meters/<id>` - name, serial_number, weather_overlay, advance_tolerance_pct
 
 **Base API (`/api`)** and **Extended API (`/api/v1`)** — external clients (PWA, mobile); require `X-API-Key` header except `/api/status` and `/api/openapi.json`. Unchanged contract: meters list, readings (with `limit` pagination in v1), latest reading (v1), create reading.
 
 **PWA (`/pwa`)** — mobile web app using `/api/v1` with localStorage API key. Unchanged.
 
-**Admin (`/admin`)** — export/import UI. Export JSON contains `meters` (incl. `weather_overlay`), `readings`, `tariffs`; import accepts old exports without `tariffs`. No authentication.
+**Admin (`/admin`)** — export/import UI. Export JSON contains `meters` (incl. `weather_overlay`, `advance_tolerance_pct`), `readings`, `tariffs`, `advances`; import accepts old exports without `tariffs`/`advances`. No authentication.
 
 ## Deployment
 

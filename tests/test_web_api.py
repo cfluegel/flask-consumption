@@ -6,7 +6,7 @@ import pytest
 from dateutil.relativedelta import relativedelta
 
 from app.extensions import db
-from app.models import MeterReading, Tariff
+from app.models import AdvancePayment, MeterReading, Tariff
 
 
 class TestDashboard:
@@ -288,6 +288,76 @@ class TestYearOverview:
         assert stats['consumption_previous_year'] == pytest.approx(1200.0)
         assert stats['previous_year_months'] == 12
         assert 'consumption_current_year' in stats
+
+
+class TestAdvances:
+    def test_crud(self, client, sample_meters):
+        meter_id = sample_meters['Strom']
+        response = client.post(f'/ui-api/meters/{meter_id}/advances',
+                               json={'amount_monthly': 80, 'valid_from': '2026-04', 'note': 'neu'})
+        assert response.status_code == 201
+        created = response.get_json()
+        assert created['valid_from'] == '2026-04-01'
+
+        listed = client.get(f'/ui-api/meters/{meter_id}/advances').get_json()
+        assert [a['id'] for a in listed] == [created['id']]
+
+        updated = client.put(f"/ui-api/advances/{created['id']}",
+                             json={'amount_monthly': 85.5}).get_json()
+        assert updated['amount_monthly'] == 85.5
+
+        assert client.delete(f"/ui-api/advances/{created['id']}").status_code == 204
+        assert AdvancePayment.query.count() == 0
+
+    def test_iso_date_normalized_to_month_start(self, client, sample_meters):
+        response = client.post(f"/ui-api/meters/{sample_meters['Gas']}/advances",
+                               json={'amount_monthly': 60, 'valid_from': '2026-04-15'})
+        assert response.get_json()['valid_from'] == '2026-04-01'
+
+    def test_duplicate_month_409(self, client, sample_meters):
+        url = f"/ui-api/meters/{sample_meters['Strom']}/advances"
+        client.post(url, json={'amount_monthly': 80, 'valid_from': '2026-04'})
+        response = client.post(url, json={'amount_monthly': 90, 'valid_from': '2026-04-20'})
+        assert response.status_code == 409
+        assert 'error' in response.get_json()
+
+    @pytest.mark.parametrize('payload', [
+        {'amount_monthly': -1, 'valid_from': '2026-04'},
+        {'amount_monthly': 'x', 'valid_from': '2026-04'},
+        {'amount_monthly': 50, 'valid_from': 'April'},
+        {'valid_from': '2026-04'},
+    ])
+    def test_validation(self, client, sample_meters, payload):
+        response = client.post(f"/ui-api/meters/{sample_meters['Strom']}/advances", json=payload)
+        assert response.status_code == 400
+
+    def test_costs_include_advance_data(self, client, sample_readings, sample_tariffs):
+        meter_id = sample_tariffs['Strom']
+        client.post(f'/ui-api/meters/{meter_id}/advances',
+                    json={'amount_monthly': 50, 'valid_from': date.today().strftime('%Y-%m')})
+        data = client.get(f'/ui-api/meters/{meter_id}/costs?months=6').get_json()
+        assert len(data['advance_months']) == len(data['series'])
+        assert data['advance_months'][-1]['is_forecast'] is True
+        assert data['advance_months'][-1]['advance'] == 50
+        assert data['period'] is not None
+        assert data['meter']['advance_tolerance_pct'] == 5.0
+
+    def test_dashboard_advance_stats(self, client, sample_readings, sample_tariffs):
+        meter_id = sample_tariffs['Strom']
+        client.post(f'/ui-api/meters/{meter_id}/advances',
+                    json={'amount_monthly': 50, 'valid_from': '2020-01'})
+        meters = client.get('/ui-api/dashboard').get_json()['meters']
+        strom = next(m for m in meters if m['id'] == meter_id)
+        assert strom['stats']['advance']['current'] == 50
+        assert strom['stats']['advance']['period']['months_total'] >= 1
+        wasser = next(m for m in meters if m['name'] == 'Wasser')
+        assert wasser['stats']['advance'] == {'current': None, 'period': None}
+
+    def test_patch_tolerance(self, client, sample_meters):
+        url = f"/ui-api/meters/{sample_meters['Strom']}"
+        assert client.patch(url, json={'advance_tolerance_pct': 10}).get_json()['advance_tolerance_pct'] == 10
+        assert client.patch(url, json={'advance_tolerance_pct': 150}).status_code == 400
+        assert client.patch(url, json={'advance_tolerance_pct': True}).status_code == 400
 
 
 class TestWeather:

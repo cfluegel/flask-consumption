@@ -28,6 +28,9 @@ class Meter(db.Model):
     serial_number = db.Column(db.String(100), nullable=False)
     weather_overlay = db.Column(db.Boolean, nullable=False, default=False,
                                 server_default='0')
+    # Ampel-Toleranz: bis zu x % über Abschlag = gelb, darüber rot
+    advance_tolerance_pct = db.Column(db.Float, nullable=False, default=5.0,
+                                      server_default='5')
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     readings = db.relationship('MeterReading', backref='meter', lazy='dynamic',
@@ -35,6 +38,9 @@ class Meter(db.Model):
     tariffs = db.relationship('Tariff', backref='meter', lazy='dynamic',
                               order_by='desc(Tariff.valid_from)',
                               cascade='all, delete-orphan')
+    advances = db.relationship('AdvancePayment', backref='meter', lazy='dynamic',
+                               order_by='desc(AdvancePayment.valid_from)',
+                               cascade='all, delete-orphan')
 
     def get_last_reading(self) -> 'MeterReading | None':
         return self.readings.first()
@@ -351,6 +357,24 @@ class Tariff(db.Model):
 
     __table_args__ = (
         db.UniqueConstraint('meter_id', 'valid_from', name='unique_meter_tariff_date'),
+    )
+
+
+class AdvancePayment(db.Model):
+    """Monatlicher Abschlag für einen Zähler, gültig ab einem Monat.
+
+    valid_from ist immer der Monatserste; es gilt der jüngste Abschlag,
+    dessen valid_from vor oder am Monatsanfang liegt.
+    """
+    id = db.Column(db.Integer, primary_key=True)
+    meter_id = db.Column(db.Integer, db.ForeignKey('meter.id'), nullable=False)
+    amount_monthly = db.Column(db.Float, nullable=False)  # €/Monat
+    valid_from = db.Column(db.Date, nullable=False)
+    note = db.Column(db.String(200), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    __table_args__ = (
+        db.UniqueConstraint('meter_id', 'valid_from', name='unique_meter_advance_month'),
     )
 
 

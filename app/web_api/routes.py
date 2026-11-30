@@ -7,10 +7,11 @@ from sqlalchemy.exc import IntegrityError
 
 from . import web_api_bp
 from ..extensions import db
-from ..models import Meter, MeterReading, Tariff
+from ..models import AdvancePayment, Meter, MeterReading, Tariff
+from ..services import billing as billing_service
 from ..services import costs as costs_service
 from ..services.weather import weather_series_for_meter
-from .serializers import meter_to_dict, reading_to_dict, tariff_to_dict
+from .serializers import advance_to_dict, meter_to_dict, reading_to_dict, tariff_to_dict
 
 
 def _parse_iso_date(value):
@@ -18,6 +19,14 @@ def _parse_iso_date(value):
         return datetime.fromisoformat(value).date()
     except (TypeError, ValueError):
         return None
+
+
+def _parse_month_start(value):
+    """'YYYY-MM' oder ISO-Datum -> Monatserster."""
+    if isinstance(value, str) and len(value) == 7:
+        value = f'{value}-01'
+    parsed = _parse_iso_date(value)
+    return parsed.replace(day=1) if parsed else None
 
 
 def _month_entry(label: str, consumption):
@@ -35,6 +44,7 @@ def dashboard():
     for meter in meters:
         last = meter.get_last_reading()
         current_tariff = costs_service.tariff_for_month(meter, today.year, today.month)
+        current_advance = billing_service.advance_for_month(meter, today.year, today.month)
         years = {y['year']: y for y in costs_service.yearly_overview(meter)}
         current_year = years.get(today.year)
         previous_year = years.get(today.year - 1)
@@ -52,6 +62,10 @@ def dashboard():
                 'previous_year_months': previous_year['months_with_data'] if previous_year else 0,
                 'yearly_cost': costs_service.yearly_cost(meter),
                 'forecast_cost': costs_service.forecast_cost_current_month(meter),
+                'advance': {
+                    'current': current_advance.amount_monthly if current_advance else None,
+                    'period': billing_service.period_balance(meter),
+                },
             },
             'current_tariff': tariff_to_dict(current_tariff) if current_tariff else None,
         })
@@ -69,6 +83,12 @@ def update_meter(meter_id):
         if not isinstance(data['weather_overlay'], bool):
             return jsonify({'error': 'weather_overlay muss ein Boolean sein'}), 400
         meter.weather_overlay = data['weather_overlay']
+    if 'advance_tolerance_pct' in data:
+        tolerance = data['advance_tolerance_pct']
+        if (not isinstance(tolerance, (int, float)) or isinstance(tolerance, bool)
+                or not 0 <= tolerance <= 100):
+            return jsonify({'error': 'Toleranz muss zwischen 0 und 100 % liegen'}), 400
+        meter.advance_tolerance_pct = float(tolerance)
     if 'name' in data:
         if not data['name'] or not isinstance(data['name'], str):
             return jsonify({'error': 'name darf nicht leer sein'}), 400
@@ -271,6 +291,85 @@ def delete_tariff(tariff_id):
     return '', 204
 
 
+# --- Advance payments (Abschläge) CRUD ------------------------------------
+
+@web_api_bp.route('/meters/<int:meter_id>/advances')
+def meter_advances(meter_id):
+    meter = db.get_or_404(Meter, meter_id)
+    return jsonify([advance_to_dict(a) for a in meter.advances.all()])
+
+
+def _validate_advance_payload(data, partial=False):
+    """Returns (fields, error_response)."""
+    fields = {}
+
+    if 'amount_monthly' in data or not partial:
+        amount = data.get('amount_monthly')
+        if not isinstance(amount, (int, float)) or isinstance(amount, bool) or amount < 0:
+            return None, (jsonify({'error': 'Ungültiger Abschlag'}), 400)
+        fields['amount_monthly'] = float(amount)
+
+    if 'valid_from' in data or not partial:
+        valid_from = _parse_month_start(data.get('valid_from'))
+        if valid_from is None:
+            return None, (jsonify({'error': 'Ungültiger Monat (erwartet YYYY-MM)'}), 400)
+        fields['valid_from'] = valid_from
+
+    if 'note' in data:
+        fields['note'] = data['note'] or None
+
+    return fields, None
+
+
+@web_api_bp.route('/meters/<int:meter_id>/advances', methods=['POST'])
+def create_advance(meter_id):
+    meter = db.get_or_404(Meter, meter_id)
+    data = request.get_json(silent=True) or {}
+
+    fields, error = _validate_advance_payload(data, partial=False)
+    if error:
+        return error
+
+    advance = AdvancePayment(meter_id=meter.id, **fields)
+    db.session.add(advance)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({'error': 'Für diesen Monat existiert bereits ein Abschlag'}), 409
+
+    return jsonify(advance_to_dict(advance)), 201
+
+
+@web_api_bp.route('/advances/<int:advance_id>', methods=['PUT'])
+def update_advance(advance_id):
+    advance = db.get_or_404(AdvancePayment, advance_id)
+    data = request.get_json(silent=True) or {}
+
+    fields, error = _validate_advance_payload(data, partial=True)
+    if error:
+        return error
+
+    for key, value in fields.items():
+        setattr(advance, key, value)
+
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({'error': 'Für diesen Monat existiert bereits ein Abschlag'}), 409
+
+    return jsonify(advance_to_dict(advance))
+
+
+@web_api_bp.route('/advances/<int:advance_id>', methods=['DELETE'])
+def delete_advance(advance_id):
+    advance = db.get_or_404(AdvancePayment, advance_id)
+    db.session.delete(advance)
+    db.session.commit()
+    return '', 204
+
+
 # --- Costs / comparison / weather ------------------------------------------
 
 @web_api_bp.route('/meters/<int:meter_id>/costs')
@@ -283,6 +382,8 @@ def meter_costs(meter_id):
         'series': series,
         'yearly_cost': costs_service.yearly_cost(meter),
         'forecast': costs_service.forecast_cost_current_month(meter),
+        'advance_months': billing_service.advance_months(meter, months=months),
+        'period': billing_service.period_balance(meter),
     })
 
 
