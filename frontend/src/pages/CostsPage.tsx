@@ -5,6 +5,7 @@ import type { ChartData, ChartDataset, ChartOptions } from 'chart.js';
 import type { AdvanceStatus, CostsResponse, DashboardResponse, ForecastMethod } from '../api/types';
 import { deNumber, euro } from '../lib/format';
 import { chartColors } from '../lib/chart';
+import { priceUnit } from '../lib/gas';
 import { balanceText, breakEvenDelta, formatYearMonth } from '../lib/advance';
 import { useApi } from '../lib/useApi';
 import { LoadingSpinner } from '../components/LoadingSpinner';
@@ -57,6 +58,7 @@ export function CostsPage() {
   const data = costs.data;
   const unit = data?.meter.unit ?? '';
   const hasTariff = data ? data.series.some((p) => p.tariff_id !== null) : true;
+  const hasKwh = data ? data.series.some((p) => p.kwh_per_unit !== null) : false;
   const months = data?.advance_months ?? [];
   const hasAdvance = months.some((m) => m.advance !== null);
   const currentAdvance = months.at(-1)?.advance ?? null;
@@ -198,7 +200,8 @@ export function CostsPage() {
                 <tr>
                   <th>Monat</th>
                   <th className="num">Verbrauch ({unit})</th>
-                  <th className="num">Arbeitspreis (€/{unit})</th>
+                  {hasKwh && <th className="num">Verbrauch (kWh)</th>}
+                  <th className="num">Arbeitspreis</th>
                   <th className="num">Grundpreis (€/Monat)</th>
                   <th className="num">Kosten</th>
                   {hasAdvance && (
@@ -223,7 +226,12 @@ export function CostsPage() {
                         {advance?.is_forecast ? ' (Prognose)' : ''}
                       </td>
                       <td className="num">{deNumber(point.consumption)}</td>
-                      <td className="num">{deNumber(point.price_per_unit, 4)}</td>
+                      {hasKwh && <td className="num">{deNumber(point.energy_kwh, 0)}</td>}
+                      <td className="num">
+                        {point.price_per_unit !== null
+                          ? `${deNumber(point.price_per_unit, 4)} €/${priceUnit(unit, point.kwh_per_unit)}`
+                          : '-'}
+                      </td>
                       <td className="num">{deNumber(point.base_price_monthly)}</td>
                       <td className="num">{euro(advance ? advance.cost : point.cost)}</td>
                       {hasAdvance && (

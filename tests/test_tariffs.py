@@ -58,6 +58,35 @@ class TestTariffForMonth:
         db.session.rollback()
 
 
+class TestGasConversion:
+    def test_cost_without_conversion_uses_unit_price(self, app):
+        tariff = Tariff(price_per_unit=1.10, base_price_monthly=15.0)
+        assert tariff.kwh_per_unit is None
+        assert tariff.energy_kwh(100) is None
+        assert tariff.cost(100) == pytest.approx(125.0)
+
+    def test_cost_with_conversion_uses_kwh_price(self, app):
+        tariff = Tariff(price_per_unit=0.11, base_price_monthly=15.0,
+                        calorific_value=11.2, z_number=0.95)
+        assert tariff.kwh_per_unit == pytest.approx(10.64)
+        assert tariff.energy_kwh(100) == pytest.approx(1064.0)
+        assert tariff.cost(100) == pytest.approx(1064.0 * 0.11 + 15.0)
+
+    def test_monthly_costs_report_kwh(self, sample_readings, app):
+        meter_id = sample_readings['Gas']
+        db.session.add(Tariff(meter_id=meter_id, price_per_unit=0.11, base_price_monthly=15.0,
+                              calorific_value=11.2, z_number=0.95,
+                              valid_from=date(2000, 1, 1)))
+        db.session.commit()
+        meter = db.session.get(Meter, meter_id)
+        entries = [e for e in monthly_costs(meter) if e['consumption'] is not None]
+        assert entries
+        for e in entries:
+            assert e['kwh_per_unit'] == pytest.approx(10.64)
+            assert e['energy_kwh'] == pytest.approx(e['consumption'] * 10.64)
+            assert e['cost'] == pytest.approx(e['energy_kwh'] * 0.11 + 15.0)
+
+
 class TestMonthlyCosts:
     def test_costs_use_applicable_tariff_per_month(self, sample_readings, sample_tariffs, app):
         meter = db.session.get(Meter, sample_tariffs['Strom'])
@@ -86,7 +115,8 @@ class TestMonthlyCosts:
         meter = db.session.get(Meter, sample_tariffs['Gas'])
         entry = monthly_costs(meter, months=2, newest_first=True)[0]
         assert set(entry) == {'year', 'month', 'label', 'consumption', 'cost',
-                              'tariff_id', 'price_per_unit', 'base_price_monthly'}
+                              'tariff_id', 'price_per_unit', 'base_price_monthly',
+                              'kwh_per_unit', 'energy_kwh'}
 
 
 class TestYearlyCost:

@@ -34,9 +34,10 @@ def tariff_for_month(meter, year: int, month: int) -> 'Tariff | None':
 
 def _cost_entry(meter, year: int, month: int, consumption: float | None) -> dict:
     tariff = tariff_for_month(meter, year, month)
-    cost = None
+    cost = energy = None
     if consumption is not None and tariff is not None:
-        cost = consumption * tariff.price_per_unit + tariff.base_price_monthly
+        cost = tariff.cost(consumption)
+        energy = tariff.energy_kwh(consumption)
     return {
         'year': year,
         'month': month,
@@ -46,6 +47,8 @@ def _cost_entry(meter, year: int, month: int, consumption: float | None) -> dict
         'tariff_id': tariff.id if tariff else None,
         'price_per_unit': tariff.price_per_unit if tariff else None,
         'base_price_monthly': tariff.base_price_monthly if tariff else None,
+        'kwh_per_unit': tariff.kwh_per_unit if tariff else None,
+        'energy_kwh': energy,
     }
 
 
@@ -150,8 +153,6 @@ def forecast_cost_current_month(meter) -> dict | None:
 
     today = date.today()
     tariff = tariff_for_month(meter, today.year, today.month)
-    cost = None
-    if tariff is not None:
-        cost = consumption * tariff.price_per_unit + tariff.base_price_monthly
+    cost = tariff.cost(consumption) if tariff is not None else None
 
     return {'method': method, 'consumption': consumption, 'cost': cost}

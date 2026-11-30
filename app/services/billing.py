@@ -123,7 +123,7 @@ def _cost_for(meter, ym: YearMonth, consumption: float | None) -> float | None:
     tariff = costs_service.tariff_for_month(meter, *ym)
     if tariff is None:
         return None
-    return consumption * tariff.price_per_unit + tariff.base_price_monthly
+    return tariff.cost(consumption)
 
 
 def advance_months(meter, months: int = 24) -> list[dict]:

@@ -9,8 +9,11 @@ export interface Tariff {
   id: number;
   meter_id: number;
   name: string | null;
-  price_per_unit: number;
+  price_per_unit: number; // €/kWh, wenn kwh_per_unit gesetzt
   base_price_monthly: number | null;
+  calorific_value: number | null; // Brennwert kWh/m³
+  z_number: number | null; // Zustandszahl
+  kwh_per_unit: number | null;
   valid_from: string;
 }
 
@@ -85,6 +88,8 @@ export interface CostPoint {
   tariff_id: number | null;
   price_per_unit: number | null;
   base_price_monthly: number | null;
+  kwh_per_unit: number | null;
+  energy_kwh: number | null;
 }
 
 export type AdvanceStatus = 'green' | 'yellow' | 'red';

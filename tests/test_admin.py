@@ -53,7 +53,8 @@ class TestExport:
 
         tariff = data['tariffs'][0]
         assert set(tariff) == {'meter_id', 'name', 'price_per_unit',
-                               'base_price_monthly', 'valid_from'}
+                               'base_price_monthly', 'calorific_value', 'z_number',
+                               'valid_from'}
 
     def test_export_empty_db(self, client, app):
         response = client.get('/admin/export')
@@ -139,6 +140,22 @@ class TestImport:
         self._upload(client, payload)
         assert Meter.query.filter_by(name='Gas').one().advance_tolerance_pct == 5.0
         assert AdvancePayment.query.count() == 0
+
+    def test_import_roundtrip_gas_conversion(self, client, sample_meters, app):
+        db.session.add(Tariff(meter_id=sample_meters['Gas'], price_per_unit=0.11,
+                              base_price_monthly=15.0, calorific_value=11.2, z_number=0.95,
+                              valid_from=date(2026, 1, 1)))
+        db.session.commit()
+        export = json.loads(client.get('/admin/export').data)
+
+        Tariff.query.delete()
+        Meter.query.delete()
+        db.session.commit()
+
+        self._upload(client, export)
+        tariff = Tariff.query.one()
+        assert tariff.calorific_value == 11.2
+        assert tariff.z_number == 0.95
 
     def test_import_skips_duplicate_tariffs(self, client, sample_tariffs, app):
         export = json.loads(client.get('/admin/export').data)

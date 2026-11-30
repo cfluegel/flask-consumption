@@ -75,6 +75,8 @@ def export_data():
                 'name': t.name,
                 'price_per_unit': t.price_per_unit,
                 'base_price_monthly': t.base_price_monthly,
+                'calorific_value': t.calorific_value,
+                'z_number': t.z_number,
                 'valid_from': t.valid_from.isoformat(),
             }
             for t in tariffs
@@ -191,6 +193,8 @@ def import_data():
                 name=tariff_data.get('name'),
                 price_per_unit=tariff_data['price_per_unit'],
                 base_price_monthly=tariff_data.get('base_price_monthly', 0.0),
+                calorific_value=tariff_data.get('calorific_value'),
+                z_number=tariff_data.get('z_number'),
                 valid_from=valid_from,
             )
             db.session.add(tariff)

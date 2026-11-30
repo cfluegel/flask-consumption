@@ -28,6 +28,9 @@ def tariff_to_dict(tariff) -> dict:
         'name': tariff.name,
         'price_per_unit': tariff.price_per_unit,
         'base_price_monthly': tariff.base_price_monthly,
+        'calorific_value': tariff.calorific_value,
+        'z_number': tariff.z_number,
+        'kwh_per_unit': tariff.kwh_per_unit,
         'valid_from': tariff.valid_from.isoformat(),
     }
 

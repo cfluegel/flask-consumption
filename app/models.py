@@ -346,14 +346,38 @@ class Tariff(db.Model):
     Bei mehreren Tarifen gilt pro Monat der jüngste Tarif, dessen
     valid_from vor oder am Monatsanfang liegt (ganzer Monat, keine
     tagesanteilige Aufteilung bei Wechsel mitten im Monat).
+
+    Gas: Sind Brennwert und Zustandszahl hinterlegt, gilt price_per_unit
+    in €/kWh; der Verbrauch (m³) wird mit m³ × Brennwert × Zustandszahl
+    in kWh umgerechnet.
     """
     id = db.Column(db.Integer, primary_key=True)
     meter_id = db.Column(db.Integer, db.ForeignKey('meter.id'), nullable=False)
     name = db.Column(db.String(120), nullable=True)
-    price_per_unit = db.Column(db.Float, nullable=False)  # Arbeitspreis €/Einheit
+    price_per_unit = db.Column(db.Float, nullable=False)  # Arbeitspreis €/Einheit bzw. €/kWh
     base_price_monthly = db.Column(db.Float, nullable=False, default=0.0)  # Grundpreis €/Monat
+    calorific_value = db.Column(db.Float, nullable=True)  # Brennwert kWh/m³
+    z_number = db.Column(db.Float, nullable=True)  # Zustandszahl
     valid_from = db.Column(db.Date, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    @property
+    def kwh_per_unit(self) -> float | None:
+        """Umrechnungsfaktor m³ → kWh, None ohne Umrechnung."""
+        if self.calorific_value is None or self.z_number is None:
+            return None
+        return self.calorific_value * self.z_number
+
+    def energy_kwh(self, consumption: float) -> float | None:
+        factor = self.kwh_per_unit
+        return consumption * factor if factor is not None else None
+
+    def cost(self, consumption: float) -> float:
+        """Monatskosten: abgerechnete Menge × Arbeitspreis + Grundpreis."""
+        billed = self.energy_kwh(consumption)
+        if billed is None:
+            billed = consumption
+        return billed * self.price_per_unit + self.base_price_monthly
 
     __table_args__ = (
         db.UniqueConstraint('meter_id', 'valid_from', name='unique_meter_tariff_date'),

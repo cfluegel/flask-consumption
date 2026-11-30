@@ -239,7 +239,22 @@ def _validate_tariff_payload(data, partial=False):
     if 'name' in data:
         fields['name'] = data['name'] or None
 
+    # Gas-Umrechnung m³ → kWh: optional, null entfernt sie
+    for key, label in (('calorific_value', 'Brennwert'), ('z_number', 'Zustandszahl')):
+        if key in data:
+            value = data[key]
+            if value is not None and (not isinstance(value, (int, float))
+                                      or isinstance(value, bool) or value <= 0):
+                return None, (jsonify({'error': f'Ungültige(r) {label}'}), 400)
+            fields[key] = float(value) if value is not None else None
+
     return fields, None
+
+
+def _conversion_error(tariff):
+    if (tariff.calorific_value is None) != (tariff.z_number is None):
+        return jsonify({'error': 'Brennwert und Zustandszahl nur gemeinsam angeben'}), 400
+    return None
 
 
 @web_api_bp.route('/meters/<int:meter_id>/tariffs', methods=['POST'])
@@ -252,6 +267,9 @@ def create_tariff(meter_id):
         return error
 
     tariff = Tariff(meter_id=meter.id, **fields)
+    error = _conversion_error(tariff)
+    if error:
+        return error
     db.session.add(tariff)
     try:
         db.session.commit()
@@ -273,6 +291,10 @@ def update_tariff(tariff_id):
 
     for key, value in fields.items():
         setattr(tariff, key, value)
+    error = _conversion_error(tariff)
+    if error:
+        db.session.rollback()
+        return error
 
     try:
         db.session.commit()

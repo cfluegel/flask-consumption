@@ -162,6 +162,35 @@ class TestTariffs:
         assert response.status_code == 200
         assert response.get_json()['price_per_unit'] == 1.25
 
+    def test_create_tariff_with_gas_conversion(self, client, sample_meters, app):
+        response = client.post(f'/ui-api/meters/{sample_meters["Gas"]}/tariffs', json={
+            'price_per_unit': 0.1103, 'valid_from': '2026-01-01',
+            'calorific_value': 11.2, 'z_number': 0.95,
+        })
+        assert response.status_code == 201
+        data = response.get_json()
+        assert data['calorific_value'] == 11.2
+        assert data['z_number'] == 0.95
+        assert data['kwh_per_unit'] == pytest.approx(10.64)
+
+    def test_gas_conversion_validation(self, client, sample_meters, app):
+        url = f'/ui-api/meters/{sample_meters["Gas"]}/tariffs'
+        base = {'price_per_unit': 0.11, 'valid_from': '2026-01-01'}
+        assert client.post(url, json={**base, 'calorific_value': 11.2}).status_code == 400
+        assert client.post(url, json={**base, 'calorific_value': 0,
+                                      'z_number': 0.95}).status_code == 400
+        assert client.post(url, json={**base, 'calorific_value': True,
+                                      'z_number': 0.95}).status_code == 400
+
+    def test_update_tariff_gas_conversion(self, client, sample_tariffs, app):
+        tariff = Tariff.query.filter_by(meter_id=sample_tariffs['Gas']).first()
+        url = f'/ui-api/tariffs/{tariff.id}'
+        assert client.put(url, json={'z_number': 0.95}).status_code == 400
+        assert client.put(url, json={'calorific_value': 11.2,
+                                     'z_number': 0.95}).status_code == 200
+        response = client.put(url, json={'calorific_value': None, 'z_number': None})
+        assert response.get_json()['kwh_per_unit'] is None
+
     def test_delete_tariff(self, client, sample_tariffs, app):
         tariff = Tariff.query.filter_by(meter_id=sample_tariffs['Gas']).first()
         assert client.delete(f'/ui-api/tariffs/{tariff.id}').status_code == 204
